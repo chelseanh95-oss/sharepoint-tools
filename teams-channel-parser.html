@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teams Channel Parser</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 14px;
+      color: #1a1a1a;
+      background: #ffffff;
+      padding: 24px;
+    }
+
+    .section-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 8px;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-family: 'Courier New', Courier, monospace;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      outline: none;
+      color: #1a1a1a;
+      background: #fff;
+      margin-bottom: 20px;
+      transition: border-color 0.15s;
+    }
+    input[type="text"]:focus { border-color: #6366f1; }
+    input[type="text"]::placeholder { color: #9ca3af; }
+
+    .divider {
+      border: none;
+      border-top: 1px solid #e5e7eb;
+      margin: 4px 0 20px;
+    }
+
+    .field-block { margin-bottom: 16px; }
+
+    .field-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 6px;
+    }
+
+    .field-value {
+      background: #f3f4f6;
+      border-radius: 8px;
+      padding: 11px 14px;
+      font-size: 13px;
+      color: #1a1a1a;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 42px;
+    }
+
+    .field-value.mono { font-family: 'Courier New', Courier, monospace; }
+    .field-value .val { flex: 1; word-break: break-all; line-height: 1.5; }
+
+    .empty-state { color: #9ca3af; font-style: italic; }
+
+    .channel-link a { color: #4f46e5; text-decoration: none; }
+    .channel-link a:hover { text-decoration: underline; }
+
+    .copy-btn {
+      flex-shrink: 0;
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      padding: 4px 12px;
+      font-size: 12px;
+      cursor: pointer;
+      color: #6b7280;
+      white-space: nowrap;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .copy-btn:hover { background: #f9fafb; border-color: #9ca3af; }
+    .copy-btn.success { color: #16a34a; border-color: #86efac; background: #f0fdf4; }
+
+    .error-msg {
+      background: #fef2f2;
+      border: 1px solid #fca5a5;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 13px;
+      color: #dc2626;
+      margin-bottom: 16px;
+    }
+
+    .gainsight-note {
+      background: #eff6ff;
+      border: 1px solid #93c5fd;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 12px;
+      color: #1d4ed8;
+      margin-top: 20px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="section-label">Insert Teams Link Here</div>
+  <input type="text" id="link-input" placeholder="https://teams.microsoft.com/l/channel/…" oninput="parse(this.value)" />
+
+  <div id="error-area"></div>
+
+  <hr class="divider" />
+
+  <div class="field-block">
+    <div class="field-label">Channel Name</div>
+    <div class="field-value" id="f-name"><span class="val empty-state">—</span></div>
+  </div>
+
+  <div class="field-block">
+    <div class="field-label">Teams Channel ID</div>
+    <div class="field-value mono" id="f-id"><span class="val empty-state">—</span></div>
+  </div>
+
+  <div class="field-block">
+    <div class="field-label">Teams Channel</div>
+    <div class="field-value channel-link" id="f-link"><span class="val empty-state">—</span></div>
+  </div>
+
+  <div id="gainsight-note" class="gainsight-note">
+    Copy the <strong>Teams Channel ID</strong> and <strong>Teams Channel</strong> fields above into Gainsight.
+  </div>
+
+  <script>
+    var storedChannelId = '';
+    var storedHtml = '';
+
+    function parse(raw) {
+      var errArea = document.getElementById('error-area');
+      errArea.innerHTML = '';
+      var url = raw.trim();
+
+      if (!url) { reset(); return; }
+
+      if (url.indexOf('teams.microsoft.com') === -1) {
+        errArea.innerHTML = '<div class="error-msg">This doesn\'t look like a Teams link. Please paste a full teams.microsoft.com URL.</div>';
+        reset();
+        return;
+      }
+
+      var decoded;
+      try { decoded = decodeURIComponent(url); } catch(e) { decoded = url; }
+
+      var channelId = extractChannelId(decoded);
+      var channelName = extractChannelName(decoded);
+
+      if (!channelId) {
+        errArea.innerHTML = '<div class="error-msg">Could not find a channel ID in this link. Make sure it\'s a Teams channel link.</div>';
+        reset();
+        return;
+      }
+
+      var cleanUrl = buildCleanUrl(url, channelId, channelName);
+      var htmlLink = '<p><a href="' + escHtml(cleanUrl) + '" target="_blank">' + escHtml(channelName) + '</a></p>';
+
+      storedChannelId = channelId;
+      storedHtml = htmlLink;
+
+      document.getElementById('f-name').innerHTML = '<span class="val">' + escHtml(channelName) + '</span>';
+
+      document.getElementById('f-id').innerHTML =
+        '<span class="val">' + escHtml(channelId) + '</span>' +
+        '<button class="copy-btn" id="btn-id" onclick="copyText()">Copy</button>';
+
+      document.getElementById('f-link').innerHTML =
+        '<span class="val"><a href="' + escHtml(cleanUrl) + '" target="_blank">' + escHtml(channelName) + '</a></span>' +
+        '<button class="copy-btn" id="btn-link" onclick="copyHtmlField()">Copy</button>';
+
+      document.getElementById('gainsight-note').style.display = 'block';
+    }
+
+    function extractChannelId(decoded) {
+      var m = decoded.match(/\/channel\/(19:[^/]+@thread\.[a-zA-Z0-9]+)/);
+      if (m) return m[1];
+      var m2 = decoded.match(/(19:[a-f0-9]+@thread\.[a-zA-Z0-9]+)/);
+      return m2 ? m2[1] : null;
+    }
+
+    function extractChannelName(decoded) {
+      var m = decoded.match(/\/channel\/[^/]+\/([^?]+)/);
+      if (m) return decodeURIComponent(m[1].replace(/\+/g, ' '));
+      return 'Unknown Channel';
+    }
+
+    function buildCleanUrl(originalUrl, channelId, channelName) {
+      var encodedId = encodeURIComponent(channelId).replace(/%3A/gi,'%3A').replace(/%40/gi,'%40');
+      var encodedName = encodeURIComponent(channelName);
+      var groupMatch = originalUrl.match(/groupId=([a-f0-9-]+)/i);
+      var tenantMatch = originalUrl.match(/tenantId=([a-f0-9-]+)/i);
+      var qs = '';
+      if (groupMatch) qs += 'groupId=' + groupMatch[1];
+      if (tenantMatch) qs += (qs ? '&' : '') + 'tenantId=' + tenantMatch[1];
+      return 'https://teams.microsoft.com/l/channel/' + encodedId + '/' + encodedName + (qs ? '?' + qs : '');
+    }
+
+    function copyText() {
+      var btn = document.getElementById('btn-id');
+      navigator.clipboard.writeText(storedChannelId).then(function() { flashBtn(btn); });
+    }
+
+    function copyHtmlField() {
+      var btn = document.getElementById('btn-link');
+      var html = storedHtml;
+      var plain = html.replace(/<[^>]+>/g, '');
+      try {
+        var blob = new Blob([html], { type: 'text/html' });
+        var blobPlain = new Blob([plain], { type: 'text/plain' });
+        var item = new ClipboardItem({ 'text/html': blob, 'text/plain': blobPlain });
+        navigator.clipboard.write([item]).then(function() { flashBtn(btn); });
+      } catch(e) {
+        navigator.clipboard.writeText(html).then(function() { flashBtn(btn); });
+      }
+    }
+
+    function flashBtn(btn) {
+      if (!btn) return;
+      btn.classList.add('success');
+      btn.textContent = 'Copied!';
+      setTimeout(function() {
+        btn.classList.remove('success');
+        btn.textContent = 'Copy';
+      }, 2000);
+    }
+
+    function reset() {
+      storedChannelId = '';
+      storedHtml = '';
+      ['f-name','f-id','f-link'].forEach(function(id) {
+        document.getElementById(id).innerHTML = '<span class="val empty-state">—</span>';
+      });
+      document.getElementById('gainsight-note').style.display = 'none';
+    }
+
+    function escHtml(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+  </script>
+
+</body>
+</html>
